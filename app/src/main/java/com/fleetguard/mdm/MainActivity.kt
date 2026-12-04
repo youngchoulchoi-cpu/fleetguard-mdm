@@ -1,7 +1,12 @@
 package com.fleetguard.mdm
 
+import android.app.admin.DevicePolicyManager
+import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
+import android.text.TextUtils
+import android.view.accessibility.AccessibilityManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,130 +18,133 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { DashboardScreen() } }
+        setContent { MaterialTheme { Dashboard() } }
     }
+}
+
+private fun isAccessibilityOn(c: Context): Boolean {
+    val am = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
+    if (!am.isEnabled) return false
+    val flat = Settings.Secure.getString(
+        c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+    val target = "${c.packageName}/${AppBlockerService::class.java.name}"
+    val splitter = TextUtils.SimpleStringSplitter(':')
+    splitter.setString(flat)
+    while (splitter.hasNext()) if (splitter.next().equals(target, true)) return true
+    return false
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DashboardScreen() {
+private fun Dashboard() {
     val context = LocalContext.current
     val policy = remember { PolicyManager(context) }
-    var refresh by remember { mutableStateOf(0) }
 
-    val isOwner = remember(refresh) { policy.isDeviceOwner }
-    val apps = remember(refresh) {
-        if (isOwner) runCatching { policy.installedUserApps() }.getOrDefault(emptyList())
-        else emptyList()
+    // 화면 복귀 때마다 권한 상태 갱신
+    var tick by remember { mutableStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
+
+    val adminOn = remember(tick) { policy.isAdminActive }
+    val a11yOn = remember(tick) { isAccessibilityOn(context) }
+    val apps = remember(tick) { policy.installedUserApps() }
+    val blocked = remember(tick) { BlocklistStore.get(context) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("FleetGuard MDM") }) }) { pad ->
         Column(
-            Modifier
-                .padding(pad)
-                .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+            Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            StatusCard(isOwner)
+            PermCard("기기 관리자", adminOn,
+                desc = "잠금·비밀번호·카메라 정책. 활성화하면 비활성화 전에는 앱 삭제가 차단됩니다.",
+                action = "활성화") {
+                val i = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                    putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                        AdminReceiver.componentName(context))
+                    putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        context.getString(R.string.admin_description))
+                }
+                context.startActivity(i)
+            }
 
-            if (!isOwner) {
-                ProvisioningHint()
-            } else {
-                SectionTitle("보안 정책")
-                var camera by remember { mutableStateOf(false) }
-                ToggleRow("카메라 비활성화", camera) {
-                    camera = it; policy.setCameraDisabled(it)
-                }
-                var reset by remember { mutableStateOf(false) }
-                ToggleRow("공장초기화 차단", reset) {
-                    reset = it; policy.blockFactoryReset(it)
-                }
-                var unknown by remember { mutableStateOf(false) }
-                ToggleRow("알 수 없는 출처 설치 차단", unknown) {
-                    unknown = it; policy.blockUnknownSources(it)
-                }
-                var usb by remember { mutableStateOf(false) }
-                ToggleRow("USB 파일전송 차단", usb) {
-                    usb = it; policy.blockUsbFileTransfer(it)
-                }
-                var safeBoot by remember { mutableStateOf(false) }
-                ToggleRow("안전모드 부팅 차단", safeBoot) {
-                    safeBoot = it; policy.blockSafeBoot(it)
-                }
-                var strongPw by remember { mutableStateOf(false) }
-                ToggleRow("강력한 비밀번호 요구", strongPw) {
-                    strongPw = it; policy.enforcePasswordComplexity(it)
-                }
+            PermCard("접근성 (앱 차단)", a11yOn,
+                desc = "차단 목록의 앱이 실행되면 자동으로 홈으로 되돌립니다.",
+                action = "설정 열기") {
+                context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
 
-                SectionTitle("자체 보호")
-                var selfProtect by remember { mutableStateOf(policy.isUninstallBlocked(context.packageName)) }
-                ToggleRow("이 관리 앱 삭제 방지", selfProtect) {
-                    selfProtect = it; policy.protectSelf(it)
+            if (adminOn) {
+                SectionTitle("기기 관리자 동작")
+                var strong by remember { mutableStateOf(false) }
+                ToggleRow("강력한 비밀번호 요구", strong) {
+                    strong = it; runCatching { policy.enforceStrongPassword(it) }
                 }
-
-                SectionTitle("즉시 동작")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { policy.lockNow() }) { Text("즉시 잠금") }
-                    OutlinedButton(onClick = {
-                        context.startActivity(Intent(context, KioskActivity::class.java))
-                    }) { Text("키오스크 모드") }
+                var cam by remember { mutableStateOf(false) }
+                ToggleRow("카메라 비활성화", cam) {
+                    cam = it; runCatching { policy.setCameraDisabled(it) }
                 }
+                OutlinedButton(onClick = { runCatching { policy.lockNow() } }) { Text("즉시 잠금") }
+            }
 
-                SectionTitle("설치된 앱 (${apps.size}) — 차단 / 삭제방지")
-                AppList(apps) { info, action ->
-                    when (action) {
-                        AppAction.BLOCK -> policy.setPackagesBlocked(listOf(info.packageName), !info.blocked)
-                        AppAction.PROTECT -> policy.setUninstallBlocked(info.packageName, !info.uninstallBlocked)
-                        AppAction.UNINSTALL -> AppInstaller(context).uninstallSilently(info.packageName)
+            SectionTitle("차단할 앱 (${blocked.size}개 선택됨)")
+            if (!a11yOn) {
+                Text("접근성을 켜야 실제 차단이 동작합니다.",
+                    style = MaterialTheme.typography.bodySmall)
+            }
+            apps.forEach { app ->
+                val isB = blocked.contains(app.packageName)
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(app.label, fontWeight = FontWeight.Bold)
+                        Text(app.packageName, style = MaterialTheme.typography.bodySmall)
                     }
-                    Toast.makeText(context, "적용됨: ${info.label}", Toast.LENGTH_SHORT).show()
-                    refresh++
+                    Switch(checked = isB, onCheckedChange = {
+                        BlocklistStore.toggle(context, app.packageName, it)
+                        tick++
+                        Toast.makeText(context,
+                            if (it) "차단 추가" else "차단 해제", Toast.LENGTH_SHORT).show()
+                    })
                 }
             }
         }
     }
 }
 
-private enum class AppAction { BLOCK, PROTECT, UNINSTALL }
-
 @Composable
-private fun StatusCard(isOwner: Boolean) {
+private fun PermCard(
+    title: String, granted: Boolean, desc: String, action: String, onClick: () -> Unit
+) {
     Card {
-        Column(Modifier.padding(16.dp)) {
-            Text("관리 상태", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(4.dp))
-            Text(if (isOwner) "✅ Device Owner 활성 — 전체 정책 적용 가능"
-                 else "⚠️ Device Owner 아님 — 정책 적용 불가")
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(title, fontWeight = FontWeight.Bold)
+            Text(if (granted) "✅ 활성" else "⚠️ 비활성")
+            Text(desc, style = MaterialTheme.typography.bodySmall)
+            if (!granted) Button(onClick = onClick) { Text(action) }
         }
     }
 }
 
 @Composable
-private fun ProvisioningHint() {
-    Card {
-        Column(Modifier.padding(16.dp)) {
-            Text("프로비저닝 필요", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "계정이 없는 초기화 상태의 기기에서 아래 adb 명령으로 Device Owner 를 지정하세요:\n\n" +
-                "adb shell dpm set-device-owner \\\n" +
-                "  com.fleetguard.mdm/.AdminReceiver"
-            )
-        }
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String) {
+private fun SectionTitle(text: String) =
     Text(text, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-}
 
 @Composable
 private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -147,31 +155,5 @@ private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
     ) {
         Text(label)
         Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
-@Composable
-private fun AppList(apps: List<AppInfo>, onAction: (AppInfo, AppAction) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        apps.forEach { info ->
-            Card {
-                Column(Modifier.padding(12.dp)) {
-                    Text(info.label, fontWeight = FontWeight.Bold)
-                    Text(info.packageName, style = MaterialTheme.typography.bodySmall)
-                    Spacer(Modifier.height(6.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = { onAction(info, AppAction.BLOCK) }) {
-                            Text(if (info.blocked) "차단해제" else "차단")
-                        }
-                        TextButton(onClick = { onAction(info, AppAction.PROTECT) }) {
-                            Text(if (info.uninstallBlocked) "삭제허용" else "삭제방지")
-                        }
-                        TextButton(onClick = { onAction(info, AppAction.UNINSTALL) }) {
-                            Text("삭제")
-                        }
-                    }
-                }
-            }
-        }
     }
 }
