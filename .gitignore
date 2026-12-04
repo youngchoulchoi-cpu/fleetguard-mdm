@@ -10,3 +10,6 @@
 .cxx
 *.apk
 *.keystore
+
+# 비표준 병합 래퍼 jar 제외 (Android Studio가 자동 생성)
+gradle/wrapper/gradle-wrapper.jar
