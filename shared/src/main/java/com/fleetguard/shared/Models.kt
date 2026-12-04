@@ -10,7 +10,8 @@ data class Device(
     val a11yActive: Boolean,
     val apps: List<AppEntry>,
     val blocklist: List<String>,
-    val lastSeen: String?
+    val lastSeen: String?,
+    val policyJson: String
 )
 
 data class Command(
@@ -24,4 +25,8 @@ object CommandType {
     const val LOCK_NOW = "LOCK_NOW"
     const val SET_CAMERA = "SET_CAMERA"
     const val STRONG_PASSWORD = "STRONG_PASSWORD"
+    const val LOCK = "LOCK"                 // 패밀리링크식 전체화면 잠금 on/off {locked:bool}
+    const val SET_DOWNTIME = "SET_DOWNTIME" // {enabled, start:"HH:mm", end:"HH:mm"}
+    const val SET_DAILY_LIMIT = "SET_DAILY_LIMIT" // {enabled, minutes:int}
+    const val SET_MANAGED_APPS = "SET_MANAGED_APPS" // {apps:[{pkg,versionCode,url,label}]}
 }

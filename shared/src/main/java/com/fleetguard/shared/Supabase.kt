@@ -52,7 +52,7 @@ object Supabase {
     /** 상태/하트비트 갱신. */
     fun reportStatus(
         id: String, adminActive: Boolean, a11yActive: Boolean,
-        apps: List<AppEntry>, blocklist: List<String>
+        apps: List<AppEntry>, blocklist: List<String>, policy: JSONObject
     ) {
         val appsArr = JSONArray()
         apps.forEach {
@@ -64,6 +64,7 @@ object Supabase {
             .put("a11y_active", a11yActive)
             .put("apps", appsArr)
             .put("blocklist", blockArr)
+            .put("policy", policy)
             .put("last_seen", nowIso())
         val c = open("PATCH", "devices?id=eq.${enc(id)}")
         c.body(body.toString())
@@ -126,7 +127,8 @@ object Supabase {
             a11yActive = o.optBoolean("a11y_active"),
             apps = apps,
             blocklist = block,
-            lastSeen = o.optString("last_seen", null)
+            lastSeen = o.optString("last_seen", null),
+            policyJson = o.optJSONObject("policy")?.toString() ?: "{}"
         )
     }
 

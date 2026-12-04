@@ -5,12 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.fleetguard.shared.CommandType
 import com.fleetguard.shared.Device
@@ -18,6 +20,7 @@ import com.fleetguard.shared.Supabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
@@ -46,8 +49,7 @@ private fun DeviceListScreen(onOpen: (String) -> Unit) {
         loading = true; error = null
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { Supabase.listDevices() } }
-                .onSuccess { devices = it }
-                .onFailure { error = it.message }
+                .onSuccess { devices = it }.onFailure { error = it.message }
             loading = false
         }
     }
@@ -66,7 +68,7 @@ private fun DeviceListScreen(onOpen: (String) -> Unit) {
                     Column(Modifier.padding(16.dp)) {
                         Text(d.name, fontWeight = FontWeight.Bold)
                         Text("모델: ${d.model ?: "-"}", style = MaterialTheme.typography.bodySmall)
-                        Text("관리자 ${if (d.adminActive) "✅" else "❌"} · 접근성 ${if (d.a11yActive) "✅" else "❌"} · 차단 ${d.blocklist.size}개",
+                        Text("관리자 ${yn(d.adminActive)} · 접근성 ${yn(d.a11yActive)} · 차단 ${d.blocklist.size}개",
                             style = MaterialTheme.typography.bodySmall)
                         Text("최근 접속: ${d.lastSeen ?: "-"}", style = MaterialTheme.typography.bodySmall)
                     }
@@ -81,13 +83,29 @@ private fun DeviceListScreen(onOpen: (String) -> Unit) {
 private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var device by remember { mutableStateOf<Device?>(null) }
+    var policy by remember { mutableStateOf(JSONObject()) }
     var blockSel by remember { mutableStateOf<Set<String>>(emptySet()) }
     var msg by remember { mutableStateOf<String?>(null) }
+
+    // 편집용 로컬 상태
+    var dtStart by remember { mutableStateOf("22:00") }
+    var dtEnd by remember { mutableStateOf("07:00") }
+    var limitMin by remember { mutableStateOf("120") }
+    var maPkg by remember { mutableStateOf("") }
+    var maUrl by remember { mutableStateOf("") }
+    var maVer by remember { mutableStateOf("1") }
 
     fun reload() {
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { Supabase.getDevice(deviceId) } }
-                .onSuccess { device = it; blockSel = it?.blocklist?.toSet() ?: emptySet() }
+                .onSuccess { d ->
+                    device = d
+                    blockSel = d?.blocklist?.toSet() ?: emptySet()
+                    policy = runCatching { JSONObject(d?.policyJson ?: "{}") }.getOrDefault(JSONObject())
+                    dtStart = policy.optString("downtime_start", "22:00")
+                    dtEnd = policy.optString("downtime_end", "07:00")
+                    limitMin = policy.optInt("daily_limit_min", 120).toString()
+                }
                 .onFailure { msg = it.message }
         }
     }
@@ -96,60 +114,94 @@ private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
     fun send(type: String, payload: JSONObject, note: String) {
         scope.launch {
             runCatching { withContext(Dispatchers.IO) { Supabase.sendCommand(deviceId, type, payload) } }
-                .onSuccess { msg = "명령 전송됨: $note" }
-                .onFailure { msg = "실패: ${it.message}" }
+                .onSuccess { msg = "전송됨: $note" }.onFailure { msg = "실패: ${it.message}" }
         }
     }
 
     Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(device?.name ?: "기기") },
-            navigationIcon = { TextButton(onClick = onBack) { Text("← 목록") } }
-        )
+        TopAppBar(title = { Text(device?.name ?: "기기") },
+            navigationIcon = { TextButton(onClick = onBack) { Text("← 목록") } })
     }) { pad ->
         val d = device
         Column(
             Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             msg?.let { Text(it) }
             if (d == null) { Text("불러오는 중..."); return@Column }
 
-            Text("상태: 관리자 ${if (d.adminActive) "✅" else "❌"} · 접근성 ${if (d.a11yActive) "✅" else "❌"}",
-                fontWeight = FontWeight.Bold)
+            Text("상태: 관리자 ${yn(d.adminActive)} · 접근성 ${yn(d.a11yActive)}", fontWeight = FontWeight.Bold)
+            Text("잠금: ${if (policy.optBoolean("locked_now")) "🔒 ${policy.optString("lock_reason")}" else "해제"} · 오늘 ${policy.optInt("usage_min_today")}분",
+                style = MaterialTheme.typography.bodySmall)
             Text("최근 접속: ${d.lastSeen ?: "-"}", style = MaterialTheme.typography.bodySmall)
 
-            Text("즉시 동작", fontWeight = FontWeight.Bold)
+            // ---- 잠금 ----
+            Section("잠금 (패밀리링크식)")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { send(CommandType.LOCK_NOW, JSONObject(), "즉시 잠금") }) { Text("즉시 잠금") }
-                OutlinedButton(onClick = {
-                    send(CommandType.SET_CAMERA, JSONObject().put("disabled", true), "카메라 OFF")
-                }) { Text("카메라 OFF") }
-                OutlinedButton(onClick = {
-                    send(CommandType.SET_CAMERA, JSONObject().put("disabled", false), "카메라 ON")
-                }) { Text("카메라 ON") }
+                Button(onClick = { send(CommandType.LOCK, JSONObject().put("locked", true), "잠금") }) { Text("잠그기") }
+                OutlinedButton(onClick = { send(CommandType.LOCK, JSONObject().put("locked", false), "잠금 해제") }) { Text("해제") }
             }
 
-            HorizontalDivider()
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text("차단할 앱 (${blockSel.size})", fontWeight = FontWeight.Bold)
-                Button(onClick = {
-                    val arr = org.json.JSONArray().apply { blockSel.forEach { put(it) } }
-                    send(CommandType.SET_BLOCKLIST, JSONObject().put("packages", arr), "차단목록 적용")
-                }) { Text("적용") }
+            // ---- 다운타임 ----
+            Section("다운타임")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Field("시작 HH:mm", dtStart, Modifier.weight(1f)) { dtStart = it }
+                Field("종료 HH:mm", dtEnd, Modifier.weight(1f)) { dtEnd = it }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    send(CommandType.SET_DOWNTIME,
+                        JSONObject().put("enabled", true).put("start", dtStart).put("end", dtEnd), "다운타임 ON")
+                }) { Text("적용") }
+                OutlinedButton(onClick = {
+                    send(CommandType.SET_DOWNTIME, JSONObject().put("enabled", false), "다운타임 OFF")
+                }) { Text("끄기") }
+            }
+
+            // ---- 일일 한도 ----
+            Section("일일 사용시간 한도")
+            Field("분(minutes)", limitMin, Modifier.fillMaxWidth(), number = true) { limitMin = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = {
+                    send(CommandType.SET_DAILY_LIMIT,
+                        JSONObject().put("enabled", true).put("minutes", limitMin.toIntOrNull() ?: 120), "한도 ON")
+                }) { Text("적용") }
+                OutlinedButton(onClick = {
+                    send(CommandType.SET_DAILY_LIMIT, JSONObject().put("enabled", false), "한도 OFF")
+                }) { Text("끄기") }
+            }
+
+            // ---- 즉시 동작 ----
+            Section("즉시 동작")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { send(CommandType.LOCK_NOW, JSONObject(), "즉시 잠금") }) { Text("화면 잠금") }
+                OutlinedButton(onClick = { send(CommandType.SET_CAMERA, JSONObject().put("disabled", true), "카메라 OFF") }) { Text("카메라 OFF") }
+                OutlinedButton(onClick = { send(CommandType.SET_CAMERA, JSONObject().put("disabled", false), "카메라 ON") }) { Text("카메라 ON") }
+            }
+
+            // ---- 자동 업데이트 관리앱 ----
+            Section("자동 업데이트 관리앱")
+            Field("패키지명", maPkg, Modifier.fillMaxWidth()) { maPkg = it }
+            Field("APK URL", maUrl, Modifier.fillMaxWidth()) { maUrl = it }
+            Field("버전코드", maVer, Modifier.fillMaxWidth(), number = true) { maVer = it }
+            Button(onClick = {
+                val arr = policy.optJSONArray("managed_apps") ?: JSONArray()
+                arr.put(JSONObject().put("pkg", maPkg).put("url", maUrl)
+                    .put("versionCode", maVer.toLongOrNull() ?: 1L).put("label", maPkg))
+                send(CommandType.SET_MANAGED_APPS, JSONObject().put("apps", arr), "관리앱 등록")
+            }) { Text("관리앱 추가/배포") }
+
+            // ---- 차단 앱 ----
+            Section("차단할 앱 (${blockSel.size})")
+            Button(onClick = {
+                val arr = JSONArray().apply { blockSel.forEach { put(it) } }
+                send(CommandType.SET_BLOCKLIST, JSONObject().put("packages", arr), "차단목록 적용")
+            }) { Text("차단목록 적용") }
             if (d.apps.isEmpty()) Text("앱 목록이 아직 보고되지 않았습니다. 잠시 후 새로고침하세요.",
                 style = MaterialTheme.typography.bodySmall)
             d.apps.forEach { app ->
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
                     Column(Modifier.weight(1f)) {
                         Text(app.label + if (app.system) "  [시스템]" else "", fontWeight = FontWeight.Bold)
                         Text(app.pkg, style = MaterialTheme.typography.bodySmall)
@@ -163,3 +215,18 @@ private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
         }
     }
 }
+
+@Composable
+private fun Section(t: String) = Text(t, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Field(label: String, value: String, modifier: Modifier = Modifier, number: Boolean = false, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, label = { Text(label) }, singleLine = true,
+        keyboardOptions = if (number) KeyboardOptions(keyboardType = KeyboardType.Number) else KeyboardOptions.Default,
+        modifier = modifier
+    )
+}
+
+private fun yn(b: Boolean) = if (b) "✅" else "❌"

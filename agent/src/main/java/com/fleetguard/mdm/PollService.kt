@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import com.fleetguard.shared.AppEntry
 import com.fleetguard.shared.Command
 import com.fleetguard.shared.CommandType
@@ -20,9 +21,10 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONArray
 import org.json.JSONObject
 
-/** 서버 명령을 주기적으로 받아 실행하고 상태를 보고하는 포그라운드 서비스. */
+/** 서버 명령 폴링 + 정책(잠금/다운타임/한도) 적용 + 자동 업데이트. */
 class PollService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -40,15 +42,34 @@ class PollService : Service() {
         val policy = PolicyManager(applicationContext)
         val id = Enroll.deviceId(applicationContext)
         runCatching {
-            Supabase.upsertDevice(id, android.os.Build.MODEL ?: "device", android.os.Build.MANUFACTURER ?: "")
+            Supabase.upsertDevice(id, Build.MODEL ?: "device", Build.MANUFACTURER ?: "")
         }
+        var ticks = 0
         while (isActive) {
             runCatching {
+                accrueUsage()
+                enforceLock()
                 reportStatus(policy, id)
                 Supabase.pendingCommands(id).forEach { execute(policy, it) }
+                if (ticks % 30 == 0) Updater.run(applicationContext)  // 약 5분마다
             }
+            ticks++
             delay(Config.POLL_INTERVAL_MS)
         }
+    }
+
+    private fun accrueUsage() {
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (pm.isInteractive) PolicyStore.addUsage(this, Config.POLL_INTERVAL_MS)
+    }
+
+    private fun enforceLock() {
+        val locked = PolicyStore.isLockedNow(this)
+        val was = LockState.locked
+        LockState.locked = locked
+        LockState.reason = PolicyStore.lockReason(this)
+        if (locked && !was) LockScreenActivity.relaunch(this)
+        if (!locked && was) sendBroadcast(Intent(ACTION_UNLOCK).setPackage(packageName))
     }
 
     private fun reportStatus(policy: PolicyManager, id: String) {
@@ -58,7 +79,8 @@ class PollService : Service() {
             adminActive = policy.isAdminActive,
             a11yActive = isAccessibilityEnabled(this),
             apps = apps,
-            blocklist = BlocklistStore.get(this).toList()
+            blocklist = BlocklistStore.get(this).toList(),
+            policy = PolicyStore.toJson(this)
         )
     }
 
@@ -67,28 +89,34 @@ class PollService : Service() {
             val p = JSONObject(cmd.payloadJson)
             when (cmd.type) {
                 CommandType.SET_BLOCKLIST -> {
-                    val arr = p.optJSONArray("packages")
-                    val list = if (arr == null) emptyList()
-                        else (0 until arr.length()).map { arr.getString(it) }
-                    BlocklistStore.setAll(this, list)
+                    val arr = p.optJSONArray("packages") ?: JSONArray()
+                    BlocklistStore.setAll(this, (0 until arr.length()).map { arr.getString(it) })
                 }
                 CommandType.LOCK_NOW -> policy.lockNow()
                 CommandType.SET_CAMERA -> policy.setCameraDisabled(p.optBoolean("disabled"))
                 CommandType.STRONG_PASSWORD -> policy.enforceStrongPassword(p.optBoolean("strong"))
+                CommandType.LOCK -> PolicyStore.setManualLock(this, p.optBoolean("locked"))
+                CommandType.SET_DOWNTIME -> PolicyStore.setDowntime(
+                    this, p.optBoolean("enabled"),
+                    p.optString("start", "22:00"), p.optString("end", "07:00")
+                )
+                CommandType.SET_DAILY_LIMIT -> PolicyStore.setDailyLimit(
+                    this, p.optBoolean("enabled"), p.optInt("minutes", 120)
+                )
+                CommandType.SET_MANAGED_APPS -> {
+                    PolicyStore.setManagedApps(this, p.optJSONArray("apps") ?: JSONArray())
+                    Updater.run(this)
+                }
                 else -> error("unknown command ${cmd.type}")
             }
-        }.onSuccess {
-            Supabase.completeCommand(cmd.id, true, "ok")
-        }.onFailure {
-            Supabase.completeCommand(cmd.id, false, it.message ?: "error")
-        }
+        }.onSuccess { Supabase.completeCommand(cmd.id, true, "ok") }
+            .onFailure { Supabase.completeCommand(cmd.id, false, it.message ?: "error") }
     }
 
     private fun buildNotification(): Notification {
         val chId = "fleetguard_poll"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(
+            getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel(chId, "단말 관리", NotificationManager.IMPORTANCE_LOW)
             )
         }
@@ -100,12 +128,10 @@ class PollService : Service() {
             .build()
     }
 
-    override fun onDestroy() {
-        scope.cancel()
-        super.onDestroy()
-    }
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
     companion object {
+        const val ACTION_UNLOCK = "com.fleetguard.mdm.UNLOCK"
         fun start(c: Context) {
             val i = Intent(c, PollService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)

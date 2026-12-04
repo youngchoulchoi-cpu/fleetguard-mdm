@@ -38,6 +38,26 @@
             android:exported="false"
             android:launchMode="singleInstance" />
 
+        <!-- 패밀리링크식 전체화면 잠금 -->
+        <activity
+            android:name=".LockScreenActivity"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.FleetGuard" />
+
+        <!-- 자동 업데이트 APK 설치용 FileProvider -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
         <!-- Device administration / Device Owner component -->
         <receiver
             android:name=".AdminReceiver"
