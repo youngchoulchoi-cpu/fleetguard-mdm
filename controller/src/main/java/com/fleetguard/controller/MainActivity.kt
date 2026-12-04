@@ -144,6 +144,16 @@ private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
                 OutlinedButton(onClick = { send(CommandType.LOCK, JSONObject().put("locked", false), "잠금 해제") }) { Text("해제") }
             }
 
+            // ---- 자기 보호 ----
+            Section("자기 보호 (앱 정보 화면 차단)")
+            Text("ON이면 기기에서 이 앱의 '앱 정보' 설정 화면 진입이 차단됩니다. 설정/권한 허용이 끝난 뒤 켜세요.",
+                style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { send(CommandType.SET_SELF_PROTECT, JSONObject().put("enabled", true), "자기보호 ON") }) { Text("켜기") }
+                OutlinedButton(onClick = { send(CommandType.SET_SELF_PROTECT, JSONObject().put("enabled", false), "자기보호 OFF") }) { Text("끄기") }
+            }
+            Text("현재: ${if (policy.optBoolean("self_protect")) "ON" else "OFF"}", style = MaterialTheme.typography.bodySmall)
+
             // ---- 다운타임 ----
             Section("다운타임")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

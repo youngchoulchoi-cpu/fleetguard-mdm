@@ -27,8 +27,8 @@ class AppBlockerService : AccessibilityService() {
 
         if (pkg == packageName) return
 
-        // 2) 설정 앱에서 '이 앱' 상세 화면이면 자기 보호
-        if (pkg == "com.android.settings" && showsOwnAppDetails()) {
+        // 2) 자기 보호가 켜진 경우에만, 설정 앱의 '이 앱' 상세 화면에서 빠져나감
+        if (PolicyStore.selfProtect(this) && pkg == "com.android.settings" && showsOwnAppDetails()) {
             performGlobalAction(GLOBAL_ACTION_BACK)
             return
         }

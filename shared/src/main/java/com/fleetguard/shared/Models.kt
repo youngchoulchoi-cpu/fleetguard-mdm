@@ -30,4 +30,5 @@ object CommandType {
     const val SET_DAILY_LIMIT = "SET_DAILY_LIMIT" // {enabled, minutes:int}
     const val SET_MANAGED_APPS = "SET_MANAGED_APPS" // {apps:[{pkg,versionCode,url,label}]}
     const val DEREGISTER = "DEREGISTER" // 원격 정리 후 기기 등록 해제/삭제
+    const val SET_SELF_PROTECT = "SET_SELF_PROTECT" // {enabled:bool} 앱정보 화면 자기보호
 }

@@ -24,6 +24,11 @@ object PolicyStore {
     fun setManualLock(c: Context, locked: Boolean) =
         p(c).edit().putBoolean("manual_lock", locked).apply()
 
+    /** 앱 정보 화면 자기보호. 기본 OFF (설정을 방해하지 않도록). */
+    fun selfProtect(c: Context): Boolean = p(c).getBoolean("self_protect", false)
+    fun setSelfProtect(c: Context, enabled: Boolean) =
+        p(c).edit().putBoolean("self_protect", enabled).apply()
+
     // ---- 사용량(화면 켜짐 시간) ----
     fun addUsage(c: Context, ms: Long) {
         val today = dateKey()
@@ -80,6 +85,7 @@ object PolicyStore {
             .put("usage_min_today", usageMinutes(c))
             .put("locked_now", isLockedNow(c))
             .put("lock_reason", lockReason(c))
+            .put("self_protect", selfProtect(c))
             .put("managed_apps", managedApps(c))
     }
 

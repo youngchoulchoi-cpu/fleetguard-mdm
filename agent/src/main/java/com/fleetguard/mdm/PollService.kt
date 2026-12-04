@@ -108,6 +108,7 @@ class PollService : Service() {
                     PolicyStore.setManagedApps(this, p.optJSONArray("apps") ?: JSONArray())
                     Updater.run(this)
                 }
+                CommandType.SET_SELF_PROTECT -> PolicyStore.setSelfProtect(this, p.optBoolean("enabled"))
                 else -> error("unknown command ${cmd.type}")
             }
         }.onSuccess { Supabase.completeCommand(cmd.id, true, "ok") }
@@ -122,6 +123,7 @@ class PollService : Service() {
             PolicyStore.setDowntime(this, false, "22:00", "07:00")
             PolicyStore.setDailyLimit(this, false, 120)
             PolicyStore.setManagedApps(this, JSONArray())
+            PolicyStore.setSelfProtect(this, false)
             BlocklistStore.setAll(this, emptyList())
             LockState.locked = false
             sendBroadcast(Intent(ACTION_UNLOCK).setPackage(packageName))
