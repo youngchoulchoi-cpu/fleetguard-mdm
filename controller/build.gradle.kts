@@ -12,12 +12,25 @@ android {
         applicationId = "com.fleetguard.controller"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = "1.0.${System.getenv("VERSION_CODE") ?: "0"}"
+    }
+
+    signingConfigs {
+        create("fixed") {
+            storeFile = rootProject.file("fleetguard.jks")
+            storePassword = "fleetguard123"
+            keyAlias = "fleetguard"
+            keyPassword = "fleetguard123"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("fixed")
+        }
         release {
+            signingConfig = signingConfigs.getByName("fixed")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

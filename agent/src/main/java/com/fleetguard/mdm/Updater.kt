@@ -24,8 +24,20 @@ object Updater {
             val pkg = o.optString("pkg")
             val url = o.optString("url")
             val target = o.optLong("versionCode", -1)
+            val reinstall = o.optBoolean("reinstall", false)
             if (pkg.isEmpty() || url.isEmpty()) continue
-            if (installedVersion(c, pkg) >= target && target >= 0) continue
+
+            val installed = installedVersion(c, pkg)
+            if (installed >= target && target >= 0) continue  // 이미 최신
+
+            // 서명 충돌 회피: reinstall 지정 + 이미 설치됨 → 먼저 제거(다음 주기에 설치)
+            if (reinstall && installed >= 0) {
+                runCatching {
+                    if (policy.isDeviceOwner) AppInstaller(c).uninstallSilently(pkg)
+                    else promptUninstall(c, pkg)
+                }
+                continue
+            }
 
             runCatching {
                 val apk = download(c, url, pkg)
@@ -52,6 +64,12 @@ object Updater {
         conn.readTimeout = 60000
         conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
         return out
+    }
+
+    private fun promptUninstall(c: Context, pkg: String) {
+        val i = Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg"))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        c.startActivity(i)
     }
 
     private fun promptInstall(c: Context, apk: File) {

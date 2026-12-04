@@ -33,6 +33,8 @@ jobs:
           validate-wrappers: false
 
       - name: Build APKs
+        env:
+          VERSION_CODE: ${{ github.run_number }}
         run: gradle :agent:assembleDebug :controller:assembleDebug --no-daemon --stacktrace
 
       - name: Collect APKs

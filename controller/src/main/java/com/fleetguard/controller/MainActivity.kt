@@ -94,6 +94,7 @@ private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
     var maPkg by remember { mutableStateOf("") }
     var maUrl by remember { mutableStateOf("") }
     var maVer by remember { mutableStateOf("1") }
+    var maReinstall by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
 
     fun reload() {
@@ -185,10 +186,15 @@ private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
             Field("패키지명", maPkg, Modifier.fillMaxWidth()) { maPkg = it }
             Field("APK URL", maUrl, Modifier.fillMaxWidth()) { maUrl = it }
             Field("버전코드", maVer, Modifier.fillMaxWidth(), number = true) { maVer = it }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = maReinstall, onCheckedChange = { maReinstall = it })
+                Text("충돌 시 재설치(지우고 설치) — 서명 다른 앱")
+            }
             Button(onClick = {
                 val arr = policy.optJSONArray("managed_apps") ?: JSONArray()
                 arr.put(JSONObject().put("pkg", maPkg).put("url", maUrl)
-                    .put("versionCode", maVer.toLongOrNull() ?: 1L).put("label", maPkg))
+                    .put("versionCode", maVer.toLongOrNull() ?: 1L)
+                    .put("reinstall", maReinstall).put("label", maPkg))
                 send(CommandType.SET_MANAGED_APPS, JSONObject().put("apps", arr), "관리앱 등록")
             }) { Text("관리앱 추가/배포") }
 
