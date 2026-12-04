@@ -2,6 +2,8 @@ package com.fleetguard.mdm
 
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -24,6 +26,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PollService.start(this)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         setContent { MaterialTheme { Dashboard() } }
     }
 }
@@ -44,6 +49,7 @@ private fun Dashboard() {
 
     val adminOn = remember(tick) { policy.isAdminActive }
     val a11yOn = remember(tick) { isAccessibilityEnabled(context) }
+    val installOn = remember(tick) { context.packageManager.canRequestPackageInstalls() }
     val blocked = remember(tick) { BlocklistStore.get(context) }
     val deviceId = remember { Enroll.deviceId(context) }
     val locked = remember(tick) { PolicyStore.isLockedNow(context) }
@@ -71,6 +77,12 @@ private fun Dashboard() {
             }
             PermCard("접근성 (앱 차단/잠금)", a11yOn) {
                 context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            PermCard("알 수 없는 앱 설치 허용", installOn) {
+                context.startActivity(
+                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}"))
+                )
             }
 
             InfoCard("현재 상태", listOf(
