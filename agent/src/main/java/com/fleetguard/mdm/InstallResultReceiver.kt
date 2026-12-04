@@ -8,18 +8,17 @@ import android.util.Log
 
 class InstallResultReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val status = intent.getIntExtra(
-            PackageInstaller.EXTRA_STATUS,
-            PackageInstaller.STATUS_FAILURE
-        )
-        val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
-        when (status) {
+        when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_SUCCESS ->
                 Log.i("FleetGuard", "설치/삭제 성공")
-            PackageInstaller.STATUS_PENDING_USER_ACTION ->
-                Log.w("FleetGuard", "사용자 확인 필요 (Device Owner 아님)")
-            else ->
-                Log.e("FleetGuard", "실패 status=$status msg=$msg")
+            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                // 무음 설치가 불가능한 경우(첫 설치 등) 시스템 설치 확인 화면을 띄운다.
+                @Suppress("DEPRECATION")
+                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
+                confirm?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { confirm?.let { context.startActivity(it) } }
+            }
+            else -> Log.e("FleetGuard", "설치 실패: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
         }
     }
 }

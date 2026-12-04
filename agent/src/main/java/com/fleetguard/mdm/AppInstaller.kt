@@ -18,7 +18,13 @@ class AppInstaller(context: Context) {
     fun installSilently(apkStream: InputStream, sizeBytes: Long, label: String = "managed") {
         val params = PackageInstaller.SessionParams(
             PackageInstaller.SessionParams.MODE_FULL_INSTALL
-        ).apply { setAppLabel(label) }
+        ).apply {
+            setAppLabel(label)
+            // Android 12+: 이 앱이 설치한 앱의 동일서명 업데이트는 사용자 확인 없이 설치
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+            }
+        }
 
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->

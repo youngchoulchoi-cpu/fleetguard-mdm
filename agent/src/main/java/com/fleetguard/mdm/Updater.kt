@@ -3,7 +3,6 @@ package com.fleetguard.mdm
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.core.content.FileProvider
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -41,11 +40,9 @@ object Updater {
 
             runCatching {
                 val apk = download(c, url, pkg)
-                if (policy.isDeviceOwner) {
-                    apk.inputStream().use { AppInstaller(c).installSilently(it, apk.length(), pkg) }
-                } else {
-                    promptInstall(c, apk)
-                }
+                // PackageInstaller 세션으로 설치. Owner/무사용자동작이면 무음,
+                // 아니면 결과 리시버가 설치 확인 화면을 띄운다.
+                apk.inputStream().use { AppInstaller(c).installSilently(it, apk.length(), pkg) }
             }
         }
     }
@@ -72,11 +69,4 @@ object Updater {
         c.startActivity(i)
     }
 
-    private fun promptInstall(c: Context, apk: File) {
-        val uri: Uri = FileProvider.getUriForFile(c, "${c.packageName}.fileprovider", apk)
-        val i = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, "application/vnd.android.package-archive")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-        c.startActivity(i)
-    }
 }
