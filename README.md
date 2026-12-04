@@ -1,91 +1,52 @@
-# FleetGuard MDM
+# FleetGuard MDM (원격 제어판)
 
-회사 소유 단말을 위한 **Android Device Owner 기반 단말관리(MDM) 에이전트**입니다.
-루팅·취약점·은폐 없이, 안드로이드 공식 `DevicePolicyManager` API만 사용합니다.
-단말 사용자가 관리 사실을 인지하는 **기업 지급 단말 / 키오스크** 용도 전용입니다.
+관리자 폰의 **제어 앱(controller)** 에서 명령을 내리면 **Supabase 서버**를 거쳐
+**기기 에이전트 앱(agent)** 이 수신·실행하는 원격 단말관리 시스템입니다.
+루팅·취약점·은폐 없이 안드로이드 공식 API와 사용자 동의 권한만 사용합니다.
 
----
-
-## 1. 포함된 기능
-
-| 영역 | 기능 | 사용 API |
-|------|------|----------|
-| 관리자 권한 | Device Owner 등록·상태 확인 | `isDeviceOwnerApp` |
-| 앱 삭제방지 | 특정 앱/자기 자신 제거 차단 | `setUninstallBlocked` |
-| 앱 차단 | 앱 정지(실행 차단)·숨김 | `setPackagesSuspended`, `setApplicationHidden` |
-| 앱 검토 | 설치된 사용자 앱 목록·상태 조회 | `PackageManager` |
-| 무음 설치/삭제 | 확인창 없이 APK 배포/제거 | `PackageInstaller` |
-| 키오스크 | 단일 앱 고정(Lock Task) | `setLockTaskPackages` + `startLockTask` |
-| 보안 정책 | 카메라·USB·안전모드·공장초기화·알수없는출처 제한 | `addUserRestriction` |
-| 비밀번호 | 복잡도 강제 | `requiredPasswordComplexity` |
-| 즉시 동작 | 즉시 잠금·재부팅 | `lockNow`, `reboot` |
-
----
-
-## 2. 빌드 방법
-
-이 저장소는 소스 전체이며 APK는 포함돼 있지 않습니다. 둘 중 하나로 빌드합니다.
-
-**(A) Android Studio** — `Hedgehog(2023.1.1)` 이상 권장
-1. `File → Open` 으로 프로젝트 루트 폴더 열기
-2. Gradle Sync 완료 대기 (AGP 8.5.2 / Kotlin 2.0.20 / compileSdk 35 자동 설치)
-3. `Build → Build APK(s)` → `app/build/outputs/apk/debug/app-debug.apk`
-
-**(B) 커맨드라인** — JDK 17+ 와 `ANDROID_HOME`(SDK) 설정 필요
-```bash
-./gradlew assembleDebug     # 디버그 APK
-./gradlew assembleRelease   # 릴리스 APK (서명 설정 필요)
+```
+[관리자 폰: controller] --명령--> [Supabase] <--폴링-- [기기: agent]
+                        <--상태--              --상태-->
 ```
 
-> 인터넷에서 AGP/SDK/Gradle 배포본을 내려받으므로 네트워크가 열린 환경에서 빌드하세요.
+## 모듈
 
----
+| 모듈 | 역할 | 패키지 |
+|------|------|--------|
+| `:agent` | 기기용. 권한 활성화, 서버 폴링, 명령 실행, 상태 보고 | com.fleetguard.mdm |
+| `:controller` | 관리자용. 기기 목록, 원격 명령 전송, 상태 조회 | com.fleetguard.controller |
+| `:shared` | Supabase REST 클라이언트/모델 | com.fleetguard.shared |
 
-## 3. 단말에 Device Owner 등록 (가장 중요)
+## 서버
 
-Device Owner는 **계정이 하나도 등록되지 않은 초기화 상태**에서만 지정할 수 있습니다.
+- Supabase 프로젝트: `https://anmnqfhfubbxrxkodhjj.supabase.co`
+- 테이블: `devices`(기기/상태/앱목록), `commands`(명령 큐)
+- 연결 정보는 `shared/.../Config.kt` 에 있음. 자신의 프로젝트로 바꾸려면 URL/KEY만 교체.
+
+## 원격 명령
+
+| type | payload | 동작 | 필요 권한 |
+|------|---------|------|-----------|
+| `SET_BLOCKLIST` | `{packages:[...]}` | 차단 목록 교체 | 접근성 |
+| `LOCK_NOW` | `{}` | 즉시 화면 잠금 | 기기 관리자 |
+| `SET_CAMERA` | `{disabled:bool}` | 카메라 on/off | 기기 관리자 |
+| `STRONG_PASSWORD` | `{strong:bool}` | 비밀번호 복잡도 | 기기 관리자 |
+
+## 사용 순서
+
+1. **기기**: `fleetguard-agent.apk` 설치 → 실행 → 기기 관리자/접근성 권한 허용 (탭) → 자동 등록
+2. **관리자 폰**: `fleetguard-controller.apk` 설치 → 실행 → 기기 목록에서 해당 기기 선택
+3. 차단할 앱 토글 → **적용**, 또는 즉시 잠금/카메라 버튼 → 10초 내 기기에 반영
+
+## 빌드
 
 ```bash
-# 1) APK 설치
-adb install app-debug.apk
-
-# 2) Device Owner 지정 (계정 없는 상태여야 성공)
-adb shell dpm set-device-owner com.fleetguard.mdm/.AdminReceiver
+./gradlew :agent:assembleDebug :controller:assembleDebug
 ```
+또는 `main` 푸시 시 GitHub Actions가 두 APK를 자동 빌드·릴리스.
 
-성공 시 앱 첫 화면에 `✅ Device Owner 활성`이 표시되고 모든 정책 토글이 활성화됩니다.
-실패(`Not allowed to set the device owner...`) 시 기기를 **공장초기화** 후 로그인/계정 추가 없이 1~2단계를 다시 실행하세요.
+## 보안 유의사항
 
-대규모 배포는 QR 코드/NFC/Zero-touch 프로비저닝으로 자동화할 수 있습니다(공식 Android Enterprise).
-
----
-
-## 4. 등록 해제 / 초기화
-
-Device Owner는 보안상 앱에서 임의 해제가 제한됩니다. 관리 해제는 다음으로 수행합니다.
-```bash
-adb shell dpm remove-active-admin com.fleetguard.mdm/.AdminReceiver
-```
-또는 기기 공장초기화.
-
----
-
-## 5. 프로젝트 구조
-
-```
-app/src/main/java/com/fleetguard/mdm/
-├─ AdminReceiver.kt          # DeviceAdminReceiver (Device Owner 컴포넌트)
-├─ PolicyManager.kt          # 모든 정책의 단일 래퍼 (핵심 엔진)
-├─ AppInstaller.kt           # PackageInstaller 무음 설치/삭제
-├─ InstallResultReceiver.kt  # 설치 결과 콜백
-├─ MainActivity.kt           # 관리자 대시보드 (Jetpack Compose)
-└─ KioskActivity.kt          # 키오스크(Lock Task) 화면
-```
-
----
-
-## 6. 사용·법적 유의사항
-
-- **단말 소유권/동의 전제**: 본 에이전트는 사용자가 관리 사실을 아는 회사 소유 단말에서만 사용하도록 설계되었습니다.
-- 타인 소유 단말에 몰래 설치·감시하는 용도로 사용하면 위치정보·통신비밀 관련 법령(국가별 상이) 위반이 될 수 있습니다.
-- 배포 전 조직의 개인정보·단말관리 정책 및 근로자 고지 의무를 확인하세요.
+- 현재 RLS 정책은 MVP용으로 publishable 키 소지자면 읽기/쓰기가 가능합니다.
+  운영 적용 전 **관리자 인증(Supabase Auth) + RLS 강화**가 필요합니다.
+- 소유·동의된 기기에서만 사용하세요. 타인 기기 몰래 설치·감시는 법령 위반이 될 수 있습니다.
