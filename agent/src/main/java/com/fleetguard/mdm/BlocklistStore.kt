@@ -20,4 +20,9 @@ object BlocklistStore {
         if (blocked) set.add(pkg) else set.remove(pkg)
         prefs(c).edit().putStringSet(KEY, set).apply()
     }
+
+    /** 원격 명령으로 차단 목록 전체 교체. */
+    fun setAll(c: Context, packages: Collection<String>) {
+        prefs(c).edit().putStringSet(KEY, packages.toSet()).apply()
+    }
 }

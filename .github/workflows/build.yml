@@ -32,18 +32,24 @@ jobs:
           gradle-version: '8.9'
           validate-wrappers: false
 
-      - name: Build debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Build APKs
+        run: gradle :agent:assembleDebug :controller:assembleDebug --no-daemon --stacktrace
 
-      - name: Upload APK artifact
+      - name: Collect APKs
+        run: |
+          mkdir -p out
+          cp agent/build/outputs/apk/debug/agent-debug.apk out/fleetguard-agent.apk
+          cp controller/build/outputs/apk/debug/controller-debug.apk out/fleetguard-controller.apk
+
+      - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: fleetguard-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: fleetguard-apks
+          path: out/*.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: FleetGuard build ${{ github.run_number }}
-          files: app/build/outputs/apk/debug/app-debug.apk
+          files: out/*.apk

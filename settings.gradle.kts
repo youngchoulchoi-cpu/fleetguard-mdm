@@ -20,4 +20,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "FleetGuard"
-include(":app")
+include(":shared", ":agent", ":controller")

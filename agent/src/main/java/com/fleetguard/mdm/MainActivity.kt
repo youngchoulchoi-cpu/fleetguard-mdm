@@ -27,21 +27,9 @@ import androidx.lifecycle.LifecycleEventObserver
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        PollService.start(this)
         setContent { MaterialTheme { Dashboard() } }
     }
-}
-
-private fun isAccessibilityOn(c: Context): Boolean {
-    val am = c.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-    if (!am.isEnabled) return false
-    val flat = Settings.Secure.getString(
-        c.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-    ) ?: return false
-    val target = "${c.packageName}/${AppBlockerService::class.java.name}"
-    val splitter = TextUtils.SimpleStringSplitter(':')
-    splitter.setString(flat)
-    while (splitter.hasNext()) if (splitter.next().equals(target, true)) return true
-    return false
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -60,15 +48,25 @@ private fun Dashboard() {
     }
 
     val adminOn = remember(tick) { policy.isAdminActive }
-    val a11yOn = remember(tick) { isAccessibilityOn(context) }
+    val a11yOn = remember(tick) { isAccessibilityEnabled(context) }
     val apps = remember(tick) { policy.launchableApps() }
     val blocked = remember(tick) { BlocklistStore.get(context) }
+    val deviceId = remember { Enroll.deviceId(context) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("FleetGuard MDM") }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(title = { Text("FleetGuard 에이전트") }) }) { pad ->
         Column(
             Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("기기 등록 ID", fontWeight = FontWeight.Bold)
+                    Text(deviceId, style = MaterialTheme.typography.bodySmall)
+                    Text("관리자 앱에서 이 기기를 원격 제어합니다.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+
             PermCard("기기 관리자", adminOn,
                 desc = "잠금·비밀번호·카메라 정책. 활성화하면 비활성화 전에는 앱 삭제가 차단됩니다.",
                 action = "활성화") {
