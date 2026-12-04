@@ -61,7 +61,7 @@ private fun Dashboard() {
 
     val adminOn = remember(tick) { policy.isAdminActive }
     val a11yOn = remember(tick) { isAccessibilityOn(context) }
-    val apps = remember(tick) { policy.installedUserApps() }
+    val apps = remember(tick) { policy.launchableApps() }
     val blocked = remember(tick) { BlocklistStore.get(context) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("FleetGuard MDM") }) }) { pad ->
@@ -105,6 +105,8 @@ private fun Dashboard() {
                 Text("접근성을 켜야 실제 차단이 동작합니다.",
                     style = MaterialTheme.typography.bodySmall)
             }
+            Text("⚠️ 설정 앱을 차단하면 접근성을 다시 끌 수 없어 스스로 잠길 수 있습니다.",
+                style = MaterialTheme.typography.bodySmall)
             apps.forEach { app ->
                 val isB = blocked.contains(app.packageName)
                 Row(
@@ -113,7 +115,8 @@ private fun Dashboard() {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(app.label, fontWeight = FontWeight.Bold)
+                        Text(app.label + if (app.isSystem) "  [시스템]" else "",
+                            fontWeight = FontWeight.Bold)
                         Text(app.packageName, style = MaterialTheme.typography.bodySmall)
                     }
                     Switch(checked = isB, onCheckedChange = {

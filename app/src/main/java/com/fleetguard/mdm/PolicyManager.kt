@@ -86,16 +86,22 @@ class PolicyManager(context: Context) {
 
     // ===== 공통 조회 =====
 
-    fun installedUserApps(): List<AppInfo> {
+    /** 런처에 아이콘이 있는 모든 앱(사용자 + 시스템). 차단 목록 UI 용. */
+    fun launchableApps(): List<AppInfo> {
         val pm = appContext.packageManager
-        return pm.getInstalledPackages(0).asSequence()
-            .mapNotNull { it.applicationInfo?.let { ai -> it.packageName to ai } }
-            .filter { (it.second.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
-            .filter { it.first != appContext.packageName }
-            .map { (pkg, ai) -> AppInfo(pm.getApplicationLabel(ai).toString(), pkg) }
-            .sortedBy { it.label.lowercase() }
+        val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+            .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+        return pm.queryIntentActivities(intent, 0).asSequence()
+            .mapNotNull { it.activityInfo?.applicationInfo }
+            .distinctBy { it.packageName }
+            .filter { it.packageName != appContext.packageName }
+            .map { ai ->
+                val isSystem = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                AppInfo(pm.getApplicationLabel(ai).toString(), ai.packageName, isSystem)
+            }
+            .sortedWith(compareBy({ it.isSystem }, { it.label.lowercase() }))
             .toList()
     }
 }
 
-data class AppInfo(val label: String, val packageName: String)
+data class AppInfo(val label: String, val packageName: String, val isSystem: Boolean = false)
