@@ -94,6 +94,7 @@ private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
     var maPkg by remember { mutableStateOf("") }
     var maUrl by remember { mutableStateOf("") }
     var maVer by remember { mutableStateOf("1") }
+    var showDelete by remember { mutableStateOf(false) }
 
     fun reload() {
         scope.launch {
@@ -212,6 +213,38 @@ private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
                 }
             }
             OutlinedButton(onClick = { reload() }) { Text("상태 새로고침") }
+
+            Section("기기 삭제")
+            Button(
+                onClick = { showDelete = true },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+            ) { Text("기기 삭제") }
+        }
+
+        if (showDelete) {
+            AlertDialog(
+                onDismissRequest = { showDelete = false },
+                title = { Text("기기 삭제") },
+                text = { Text("온라인 기기는 '원격 정리 후 삭제'를 쓰세요. 기기에서 정책·차단 해제, 기기관리자 해제, 서비스 중지 후 목록에서 제거됩니다. 오프라인·고장 기기는 '서버에서 강제 삭제'로 목록에서만 지웁니다.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showDelete = false
+                        send(CommandType.DEREGISTER, JSONObject(), "원격 정리 후 삭제 요청")
+                    }) { Text("원격 정리 후 삭제") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            showDelete = false
+                            scope.launch {
+                                runCatching { withContext(Dispatchers.IO) { Supabase.deleteDevice(deviceId) } }
+                                    .onSuccess { onBack() }.onFailure { msg = "실패: ${it.message}" }
+                            }
+                        }) { Text("강제 삭제") }
+                        TextButton(onClick = { showDelete = false }) { Text("취소") }
+                    }
+                }
+            )
         }
     }
 }

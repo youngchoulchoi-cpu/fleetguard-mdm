@@ -85,6 +85,7 @@ class PollService : Service() {
     }
 
     private fun execute(policy: PolicyManager, cmd: Command) {
+        if (cmd.type == CommandType.DEREGISTER) { deregister(policy, cmd); return }
         runCatching {
             val p = JSONObject(cmd.payloadJson)
             when (cmd.type) {
@@ -111,6 +112,28 @@ class PollService : Service() {
             }
         }.onSuccess { Supabase.completeCommand(cmd.id, true, "ok") }
             .onFailure { Supabase.completeCommand(cmd.id, false, it.message ?: "error") }
+    }
+
+    /** 원격 정리 후 등록 해제: 정책/차단 초기화, 잠금 해제, 기기관리자 해제, 서버 행 삭제, 서비스 중지. */
+    private fun deregister(policy: PolicyManager, cmd: Command) {
+        val id = Enroll.deviceId(this)
+        runCatching {
+            PolicyStore.setManualLock(this, false)
+            PolicyStore.setDowntime(this, false, "22:00", "07:00")
+            PolicyStore.setDailyLimit(this, false, 120)
+            PolicyStore.setManagedApps(this, JSONArray())
+            BlocklistStore.setAll(this, emptyList())
+            LockState.locked = false
+            sendBroadcast(Intent(ACTION_UNLOCK).setPackage(packageName))
+            runCatching { policy.removeAdmin() }
+            runCatching { Supabase.completeCommand(cmd.id, true, "deregistered") }
+            runCatching { Supabase.deleteDevice(id) }
+            Enroll.clear(this)
+        }
+        started = false
+        scope.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
     }
 
     private fun buildNotification(): Notification {

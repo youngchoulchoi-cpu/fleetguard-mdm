@@ -111,6 +111,12 @@ object Supabase {
         c.readText()
     }
 
+    /** 기기 행 삭제. commands 는 FK cascade 로 함께 삭제됨. */
+    fun deleteDevice(id: String) {
+        val c = open("DELETE", "devices?id=eq.${enc(id)}")
+        c.readText()
+    }
+
     private fun parseDevice(o: JSONObject): Device {
         val appsArr = o.optJSONArray("apps") ?: JSONArray()
         val apps = (0 until appsArr.length()).map {

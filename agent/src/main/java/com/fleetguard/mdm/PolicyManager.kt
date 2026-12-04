@@ -31,6 +31,11 @@ class PolicyManager(context: Context) {
 
     fun lockNow() { requireAdmin(); dpm.lockNow() }
 
+    /** 기기 관리자 해제(일반 admin 한정). 해제되면 앱 삭제가 가능해진다. */
+    fun removeAdmin() {
+        if (isAdminActive && !isDeviceOwner) dpm.removeActiveAdmin(admin)
+    }
+
     fun setCameraDisabled(disabled: Boolean) {
         requireAdmin(); dpm.setCameraDisabled(admin, disabled)
     }

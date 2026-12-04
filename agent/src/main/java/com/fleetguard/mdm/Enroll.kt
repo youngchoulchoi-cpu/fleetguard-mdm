@@ -17,4 +17,8 @@ object Enroll {
         }
         return id
     }
+
+    fun clear(c: Context) {
+        c.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().clear().apply()
+    }
 }

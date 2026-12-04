@@ -29,4 +29,5 @@ object CommandType {
     const val SET_DOWNTIME = "SET_DOWNTIME" // {enabled, start:"HH:mm", end:"HH:mm"}
     const val SET_DAILY_LIMIT = "SET_DAILY_LIMIT" // {enabled, minutes:int}
     const val SET_MANAGED_APPS = "SET_MANAGED_APPS" // {apps:[{pkg,versionCode,url,label}]}
+    const val DEREGISTER = "DEREGISTER" // 원격 정리 후 기기 등록 해제/삭제
 }
