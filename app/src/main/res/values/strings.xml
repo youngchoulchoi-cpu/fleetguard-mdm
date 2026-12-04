@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">FleetGuard MDM</string>
+    <string name="admin_label">FleetGuard 단말 관리</string>
+    <string name="admin_description">회사 소유 단말의 보안 정책을 적용하고 관리합니다.</string>
+</resources>
