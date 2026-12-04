@@ -109,6 +109,8 @@ class PollService : Service() {
                     Updater.run(this)
                 }
                 CommandType.SET_SELF_PROTECT -> PolicyStore.setSelfProtect(this, p.optBoolean("enabled"))
+                CommandType.REBOOT -> policy.reboot()
+                CommandType.POWER_OFF -> if (!policy.tryRootPowerOff()) error("전원 끄기 실패: 루트 권한 필요")
                 else -> error("unknown command ${cmd.type}")
             }
         }.onSuccess { Supabase.completeCommand(cmd.id, true, "ok") }

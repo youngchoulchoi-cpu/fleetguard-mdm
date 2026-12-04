@@ -36,6 +36,18 @@ class PolicyManager(context: Context) {
         if (isAdminActive && !isDeviceOwner) dpm.removeActiveAdmin(admin)
     }
 
+    /** 재부팅은 Device Owner 만 가능. */
+    fun reboot() {
+        requireOwner()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) dpm.reboot(admin)
+    }
+
+    /** 전원 끄기는 공개 API 로 불가 → 루팅 기기에서만 su 로 시도. */
+    fun tryRootPowerOff(): Boolean = runCatching {
+        val proc = Runtime.getRuntime().exec(arrayOf("su", "-c", "reboot -p"))
+        proc.waitFor() == 0
+    }.getOrDefault(false)
+
     fun setCameraDisabled(disabled: Boolean) {
         requireAdmin(); dpm.setCameraDisabled(admin, disabled)
     }

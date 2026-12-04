@@ -190,6 +190,10 @@ private fun DeviceDetailScreen(deviceId: String, onBack: () -> Unit) {
                 OutlinedButton(onClick = { send(CommandType.SET_CAMERA, JSONObject().put("disabled", true), "카메라 OFF") }) { Text("카메라 OFF") }
                 OutlinedButton(onClick = { send(CommandType.SET_CAMERA, JSONObject().put("disabled", false), "카메라 ON") }) { Text("카메라 ON") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { send(CommandType.REBOOT, JSONObject(), "재부팅") }) { Text("재부팅(Owner)") }
+                OutlinedButton(onClick = { send(CommandType.POWER_OFF, JSONObject(), "전원 끄기") }) { Text("전원끄기(루트)") }
+            }
 
             // ---- 자동 업데이트 관리앱 ----
             Section("자동 업데이트 관리앱")
