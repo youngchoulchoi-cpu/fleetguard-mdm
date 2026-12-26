@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.fleetguard.shared.CommandType
 import com.fleetguard.shared.Device
@@ -32,9 +33,43 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun App() {
+    var loggedIn by remember { mutableStateOf(Supabase.authToken != null) }
+    if (!loggedIn) { LoginScreen(onLoggedIn = { loggedIn = true }); return }
     var selected by remember { mutableStateOf<String?>(null) }
     if (selected == null) DeviceListScreen(onOpen = { selected = it })
     else DeviceDetailScreen(deviceId = selected!!, onBack = { selected = null })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LoginScreen(onLoggedIn: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var email by remember { mutableStateOf("") }
+    var pw by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
+    ) {
+        Text("FleetGuard 관리자 로그인", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+        Field("이메일", email, Modifier.fillMaxWidth()) { email = it }
+        OutlinedTextField(
+            value = pw, onValueChange = { pw = it }, label = { Text("비밀번호") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        err?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+            busy = true; err = null
+            scope.launch {
+                runCatching { withContext(Dispatchers.IO) { Supabase.signIn(email.trim(), pw) } }
+                    .onSuccess { busy = false; onLoggedIn() }
+                    .onFailure { busy = false; err = it.message }
+            }
+        }) { Text(if (busy) "로그인 중..." else "로그인") }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

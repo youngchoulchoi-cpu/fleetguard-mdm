@@ -41,8 +41,10 @@ class PollService : Service() {
     private fun loop() = scope.launch {
         val policy = PolicyManager(applicationContext)
         val id = Enroll.deviceId(applicationContext)
+        Supabase.deviceToken = Enroll.deviceToken(applicationContext)
         runCatching {
-            Supabase.upsertDevice(id, Build.MODEL ?: "device", Build.MANUFACTURER ?: "")
+            Supabase.upsertDevice(id, Build.MODEL ?: "device", Build.MANUFACTURER ?: "",
+                Enroll.deviceToken(applicationContext))
         }
         var ticks = 0
         while (isActive) {

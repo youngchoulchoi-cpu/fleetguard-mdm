@@ -13,17 +13,42 @@ import java.net.URLEncoder
  */
 object Supabase {
 
+    /** 관리자 로그인 JWT (controller). 설정되면 anon 대신 이 토큰으로 인증. */
+    @Volatile var authToken: String? = null
+    /** 기기 토큰 (agent). 설정되면 X-Device-Token 헤더로 전송. */
+    @Volatile var deviceToken: String? = null
+
     private fun open(method: String, path: String, prefer: String? = null): HttpURLConnection {
         val c = URL("${Config.SUPABASE_URL}/rest/v1/$path").openConnection() as HttpURLConnection
         c.requestMethod = method
         c.setRequestProperty("apikey", Config.SUPABASE_KEY)
-        c.setRequestProperty("Authorization", "Bearer ${Config.SUPABASE_KEY}")
+        c.setRequestProperty("Authorization", "Bearer ${authToken ?: Config.SUPABASE_KEY}")
         c.setRequestProperty("Content-Type", "application/json")
+        deviceToken?.let { c.setRequestProperty("X-Device-Token", it) }
         prefer?.let { c.setRequestProperty("Prefer", it) }
         c.connectTimeout = 15000
         c.readTimeout = 15000
         return c
     }
+
+    /** 관리자 이메일/비밀번호 로그인. 성공 시 authToken 설정. */
+    fun signIn(email: String, password: String) {
+        val c = URL("${Config.SUPABASE_URL}/auth/v1/token?grant_type=password")
+            .openConnection() as HttpURLConnection
+        c.requestMethod = "POST"
+        c.setRequestProperty("apikey", Config.SUPABASE_KEY)
+        c.setRequestProperty("Content-Type", "application/json")
+        c.connectTimeout = 15000; c.readTimeout = 15000
+        c.doOutput = true
+        c.outputStream.use { it.write(JSONObject().put("email", email).put("password", password).toString().toByteArray()) }
+        val code = c.responseCode
+        val text = (if (code in 200..299) c.inputStream else c.errorStream)
+            ?.bufferedReader()?.use(BufferedReader::readText) ?: ""
+        if (code !in 200..299) error("로그인 실패 (HTTP $code)")
+        authToken = JSONObject(text).optString("access_token").ifEmpty { error("토큰 없음") }
+    }
+
+    fun signOut() { authToken = null }
 
     private fun HttpURLConnection.body(json: String) {
         doOutput = true
@@ -43,9 +68,9 @@ object Supabase {
     // ---- Agent 측 ----
 
     /** 기기 등록(최초 1회). 클라이언트 생성 id 로 upsert. */
-    fun upsertDevice(id: String, name: String, model: String) {
+    fun upsertDevice(id: String, name: String, model: String, token: String) {
         val c = open("POST", "devices", prefer = "resolution=merge-duplicates")
-        c.body(JSONObject().put("id", id).put("name", name).put("model", model).toString())
+        c.body(JSONObject().put("id", id).put("name", name).put("model", model).put("token", token).toString())
         c.readText()
     }
 
