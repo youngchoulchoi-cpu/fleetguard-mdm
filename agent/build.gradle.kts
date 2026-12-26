@@ -16,21 +16,26 @@ android {
         versionName = "1.0.${System.getenv("VERSION_CODE") ?: "0"}"
     }
 
+    // 서명 정보는 소스/리포에 두지 않고 환경변수(GitHub Secrets)에서만 읽는다.
+    val ksPass = System.getenv("SIGNING_STORE_PASSWORD")
+    val ksFile = rootProject.file("fleetguard.jks")
+    val useFixedSigning = ksPass != null && ksFile.exists()
+
     signingConfigs {
-        create("fixed") {
-            storeFile = rootProject.file("fleetguard.jks")
-            storePassword = "fleetguard123"
-            keyAlias = "fleetguard"
-            keyPassword = "fleetguard123"
+        if (useFixedSigning) create("fixed") {
+            storeFile = ksFile
+            storePassword = ksPass
+            keyAlias = System.getenv("SIGNING_KEY_ALIAS") ?: "fleetguard"
+            keyPassword = System.getenv("SIGNING_KEY_PASSWORD") ?: ksPass
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("fixed")
+            if (useFixedSigning) signingConfig = signingConfigs.getByName("fixed")
         }
         release {
-            signingConfig = signingConfigs.getByName("fixed")
+            if (useFixedSigning) signingConfig = signingConfigs.getByName("fixed")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -13,3 +13,8 @@
 
 # 비표준 병합 래퍼 jar 제외 (Android Studio가 자동 생성)
 gradle/wrapper/gradle-wrapper.jar
+
+# 서명키는 리포에 두지 않음 (GitHub Secrets 사용)
+fleetguard.jks
+*.jks
+keystore.properties
